@@ -1,7 +1,7 @@
 import hashlib
 import json
 from fastapi import HTTPException, status
-from app.database import db
+from app.database import db_pool as db
 from app.embedding_client import embedding_service
 from app.parser import parser
 

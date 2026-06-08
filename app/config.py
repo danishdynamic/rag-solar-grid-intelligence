@@ -1,6 +1,10 @@
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Literal
+from dotenv import load_dotenv
+
+
+load_dotenv()
 
 class Settings(BaseSettings):
     DATABASE_URL: str = Field(

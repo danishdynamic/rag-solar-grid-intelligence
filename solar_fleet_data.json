@@ -1,0 +1,22 @@
+[
+  {
+    "file_name": "bakersfield_thermal_report_2026.txt",
+    "content": "Bakersfield Array 4 witnessed localized cell degradation peaking at 0.72% annualized loss due to sustained inverter-pad thermal pooling. Active air-cooled heat sinks are operating near structural limits under 42°C ambient temperatures.",
+    "metadata": {"sector": "renewables", "facility_id": "bakersfield-04", "region": "west-zone"}
+  },
+  {
+    "file_name": "mojave_coolant_spec_v3.txt",
+    "content": "Testing of closed-loop micro-coolant configurations at Mojave Alpha indicates a 14% recovery in grid injection consistency during peak clipping windows. Micro-channel structural integrity remained stable across a 180-day baseline testing cycle.",
+    "metadata": {"sector": "renewables", "facility_id": "mojave-alpha", "region": "southwest-zone"}
+  },
+  {
+    "file_name": "mojave_degradation_logs.txt",
+    "content": "Baseline photovoltaic panel degradation trends in high-temperature desert zones indicate a 0.5% efficiency loss per year when operating dry. Implementing active liquid-cooling loops mitigates extreme thermal stress and restores stable grid injection voltage limits.",
+    "metadata": {"sector": "renewables", "facility_id": "mojave-alpha", "region": "southwest-zone"}
+  },
+  {
+    "file_name": "phoenix_central_inverter.txt",
+    "content": "Phoenix Central sub-station transformer housing experienced ambient spikes exceeding 47°C. Current mitigation strategies rely on passive radiative shields, showing an efficiency drop of 1.2% per degree above nominal operating thresholds.",
+    "metadata": {"sector": "renewables", "facility_id": "phoenix-01", "region": "southwest-zone"}
+  }
+]

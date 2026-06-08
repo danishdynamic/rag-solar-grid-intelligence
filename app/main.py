@@ -2,8 +2,9 @@ import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, status
 
-from app.database import db
+from app.database import db_pool
 from app.embedding_client import embedding_service
+from app.routers import query
 from app.routers.ingest import router as ingest_router
 from app.routers.search import router as search_router
 
@@ -13,7 +14,7 @@ logger = logging.getLogger("grid_intelligence")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Manages application startup and shutdown infrastructure events."""
-    await db.connect()
+    await db_pool.connect()
     logger.info("Database connectivity pool initialized successfully.")
 
     try:
@@ -28,9 +29,8 @@ async def lifespan(app: FastAPI):
         logger.critical(f"Application failed to initialize: {str(e)}")
         raise e
     finally:
-        await db.disconnect()
+        await db_pool.disconnect()
         logger.info("Database connectivity pool dropped cleanly.")
-
 
 app = FastAPI(
     title="Grid Intelligence Platform Engine",
@@ -38,13 +38,10 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# 1. Mount Modular Routers with Uniform API Version Prefixing
 app.include_router(ingest_router, prefix="/api/v1")
 app.include_router(search_router, prefix="/api/v1")
+app.include_router(query.router, prefix="/api/v1")
 
-
-# 2. Base Heartbeat Route
 @app.get("/health", status_code=status.HTTP_200_OK, tags=["System Infrastructure"])
 async def health_check():
-    """Simple heartbeat check for load balancers and container orchestrators."""
     return {"status": "healthy"}

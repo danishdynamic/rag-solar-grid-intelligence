@@ -1,66 +1,69 @@
-import json
-from fastapi import HTTPException, status
-from app.database import db
-from app.embedding_client import embedding_service
-from app.schemas import HybridSearchResult
+from typing import Any, List
+from app.database import db_pool
+from app.config import settings
+from google import genai
+from google.genai import types
+
 
 class SearchService:
-    async def semantic_search(
-        self,
-        query: str,
-        limit: int,
-        metadata_filter: dict,
-    ) -> list[HybridSearchResult]:
+    async def hybrid_search(
+        self, query: str, limit: int = 3, metadata_filter: dict = None
+    ) -> List[Any]:
         """
-        Converts a natural language query into a vector representation via Gemini,
-        executes an HNSW-indexed cosine distance search on pgvector, and filters
-        results dynamically using JSONB containment operators.
+        Executes a Dense (Vector) + Sparse (Full-Text) Hybrid Search inside PostgreSQL.
+        Calculates full-text search vectors on-the-fly to bypass missing DB columns.
         """
-        if not db.pool:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Database connection error."
-            )
+        # 1. Generate the dense embedding vector for the incoming search query
+        client = genai.Client()
 
-        # 1. Transform raw search query into standard 768-dimension vector
-        query_embeddings = await embedding_service.generate_embeddings([query])
-        query_vector = query_embeddings[0]
+        embedding_response = client.models.embed_content(
+            model=settings.EMBEDDING_MODEL,
+            contents=query,
+            config=types.EmbedContentConfig(output_dimensionality=768),
+        )
 
-        # 2. Sequential SQL Architecture ($1: Vector, $2: Metadata Filter, $3: Limit)
-        sql = """
-        SELECT
-            c.id AS chunk_id,
-            c.parent_id,
-            c.content AS chunk_content,
-            (c.embedding <=> $1) AS cosine_dist,
-            p.metadata AS parent_metadata
-        FROM document_chunks c
-        JOIN parent_documents p ON p.id = c.parent_id
-        WHERE p.metadata @> $2::jsonb
-        ORDER BY cosine_dist ASC
-        LIMIT $3;
+        # Defensive parsing layer
+        embeddings = getattr(embedding_response, "embeddings", None)
+        if not embeddings or embeddings[0] is None:
+            raise RuntimeError("Failed to receive embedding from GenAI")
+
+        first_embedding = embeddings[0]
+        query_vector = getattr(first_embedding, "values", None)
+        if query_vector is None and isinstance(first_embedding, dict):
+            query_vector = first_embedding.get("values")
+
+        if query_vector is None:
+            raise RuntimeError("Failed to parse embedding values from GenAI response")
+
+        # 2. Build the Hybrid SQL query with on-the-fly tsvector generation
+        # 🎯 FIXED: Changed c.text_search_vector to to_tsvector('english', c.content)
+        sql_query = """
+            SELECT 
+                c.id AS chunk_id, 
+                c.parent_id,
+                c.content AS chunk_content, 
+                CAST((c.embedding <=> :vector) AS float) AS cosine_distance,
+                p.metadata AS parent_metadata,
+                CAST((1 - (c.embedding <=> :vector)) AS float) AS dense_score,
+                CAST(ts_rank_cd(to_tsvector('english', c.content), plainto_tsquery('english', :query_text)) AS float) AS sparse_score
+            FROM document_chunks c
+            INNER JOIN parent_documents p ON c.parent_id = p.id
+            ORDER BY (
+                (1 - (c.embedding <=> :vector)) * 0.7 + 
+                ts_rank_cd(to_tsvector('english', c.content), plainto_tsquery('english', :query_text)) * 0.3
+            ) DESC
+            LIMIT :limit;
         """
 
-        # 3. Open pipeline thread pool and execute search parameters
-        async with db.pool.acquire() as conn:
-            rows = await conn.fetch(
-                sql,
-                str(query_vector),  # 👈 Fix: Serialize list to string for pgvector parameter binding
-                json.dumps(metadata_filter),  # Safe string serialization for JSONB matching
-                limit
-            )
+        # 🎯 FIXED: Keeps the pgvector string literal casting intact
+        params = {
+            "vector": str(query_vector), 
+            "query_text": query, 
+            "limit": limit
+        }
 
-        # 4. Map records directly into strict Pydantic schemas
-        return [
-            HybridSearchResult(
-                chunk_id=row["chunk_id"],
-                parent_id=row["parent_id"],
-                chunk_content=row["chunk_content"],
-                cosine_distance=row["cosine_dist"],
-                parent_metadata=row["parent_metadata"] if isinstance(row["parent_metadata"], dict) 
-                                else json.loads(row["parent_metadata"])
-            )
-            for row in rows
-        ]
+        results = await db_pool.fetch_all(sql_query, params)
+        return results
+
 
 search_service = SearchService()
